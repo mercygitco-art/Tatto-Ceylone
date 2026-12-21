@@ -80,3 +80,35 @@ The admin page and API are not production-ready until PostgreSQL, R2, and
 Cloudflare Access are configured. Do not make `/api/admin/*` publicly
 accessible. Apply authentication at the Cloudflare Access edge and retain the
 API's JWT, audience, issuer, expiration, and allowed-email checks.
+
+## Production release checklist
+
+Before deploying:
+
+1. Rotate any database, R2, or Access-related credentials that have appeared
+   in chat or source control, then store the replacement values only in the
+   hosting and Cloudflare secret managers.
+2. Apply `apps/api/migrations/0001_gallery.sql` to the production PostgreSQL
+   database.
+3. Confirm every required production API variable is set:
+   `WEB_ORIGIN`, `PUBLIC_API_URL`, `DATABASE_URL`, `R2_ACCOUNT_ID`,
+   `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`,
+   `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `ADMIN_EMAIL`.
+   Keep `LOCAL_ADMIN_AUTH` and `LOCAL_GALLERY_STORAGE` unset or false.
+4. Protect the frontend `/admin` route and `/api/admin/*` API routes in
+   Cloudflare Access. Restrict access to the exact admin email.
+5. Upload one test JPEG, PNG, and WebP, then verify public retrieval and
+   removal of the test metadata and objects after testing.
+6. Configure managed PostgreSQL backups and periodic restore tests. Configure
+   R2 object lifecycle/backup/export procedures according to the recovery
+   requirements. Record the database and bucket versions/restore owners.
+7. Run `npm run typecheck`, `npm test --workspace @tattoo-ceylon/api`,
+   `npm run build`, and deployment smoke checks:
+   - `GET /api/health` returns 200.
+   - Public gallery returns a valid JSON item list.
+   - An unsigned `/api/admin/session` request returns 401.
+   - Signed-out browser access to `/admin` is blocked by Cloudflare Access.
+
+The local SQLite database is development-only. It currently contains no gallery
+rows in this workspace. Do not delete metadata or R2/local objects until a
+database row and its corresponding object have been verified.

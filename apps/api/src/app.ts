@@ -1,6 +1,7 @@
 import cors from "cors";
 import express from "express";
 import galleryRoutes from "./gallery-routes.js";
+import { getGalleryStore } from "./gallery-store.js";
 
 const allowedOrigins = (process.env.WEB_ORIGIN ?? "http://localhost:3000")
   .split(",")
@@ -13,8 +14,14 @@ app.disable("x-powered-by");
 app.use(cors({ origin: allowedOrigins, credentials: true }));
 app.use(express.json({ limit: "1mb" }));
 
-app.get("/api/health", (_request, response) => {
-  response.json({ status: "ok", service: "tattoo-ceylon-api" });
+app.get("/api/health", async (_request, response) => {
+  try {
+    await getGalleryStore().list(1);
+    response.json({ status: "ok", service: "tattoo-ceylon-api" });
+  } catch (error) {
+    console.error("API health check could not read gallery storage.", error);
+    response.status(503).json({ status: "unavailable", service: "tattoo-ceylon-api" });
+  }
 });
 
 app.use("/api", galleryRoutes);

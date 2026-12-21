@@ -101,6 +101,23 @@ export default function AdminGalleryManager() {
     }
   }
 
+  async function deleteUpload(item: UploadItem) {
+    if (!window.confirm(`Delete this photo${item.caption ? ` (${item.caption})` : ""}?`)) return;
+    setUploading(true);
+    setError(false);
+    try {
+      await requestJson(`/api/admin/gallery/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      await loadUploads();
+      window.dispatchEvent(new Event("tattoo-gallery-updated"));
+      setStatus("Photo deleted.");
+    } catch (reason) {
+      setError(true);
+      setStatus(reason instanceof Error ? reason.message : "Could not delete the photo.");
+    } finally {
+      setUploading(false);
+    }
+  }
+
   return (
     <div className="admin-upload-page">
       <header className="admin-header">
@@ -149,6 +166,14 @@ export default function AdminGalleryManager() {
               <article className="admin-gallery-item" key={item.id}>
                 <img src={item.imageUrl} alt={item.altText || item.caption || "Uploaded tattoo photo"} loading="lazy" />
                 <p>{item.caption || "Tattoo photo"}</p>
+                <button
+                  type="button"
+                  className="admin-delete"
+                  disabled={loading || uploading}
+                  onClick={() => void deleteUpload(item)}
+                >
+                  Delete
+                </button>
               </article>
             ))}
         </section>

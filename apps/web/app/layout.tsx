@@ -4,6 +4,12 @@ import "./site.css";
 export const metadata: Metadata = {
   title: "Tattoo Ceylon — Custom tattooing in Colombo",
   description: "Custom tattooing in Colombo, Sri Lanka.",
+  keywords: ["Tattoo Ceylon", "tattoo studio Colombo", "custom tattoos", "fine line tattoo", "blackwork tattoo"],
+  openGraph: {
+    title: "Tattoo Ceylon — Custom tattooing in Colombo",
+    description: "Custom tattooing in Colombo, Sri Lanka.",
+    type: "website",
+  },
 };
 
 export const viewport: Viewport = {

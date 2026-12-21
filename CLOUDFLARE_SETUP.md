@@ -45,13 +45,17 @@ Create and configure:
 
 1. A PostgreSQL database and apply
    `apps/api/migrations/0001_gallery.sql`.
-2. An R2 bucket and S3-compatible credentials for the Node API.
+2. An R2 bucket with public access disabled and a dedicated S3 credential
+   restricted to this bucket and only the object operations the API needs.
 3. Cloudflare Access applications protecting the frontend `/admin` route and
    the API `/api/admin/*` endpoints. Restrict both to the client's email.
 
 Set the following API environment variables in the Node.js host:
 
 - `PORT`: use the port assigned by the hosting provider.
+- `TRUST_PROXY_HOPS`: exact number of trusted reverse proxies in front of the
+  API. Keep `0` unless the deployment topology is confirmed; only raise it
+  when direct access to the API origin is restricted to that proxy chain.
 - `WEB_ORIGIN`: exact frontend origin, for example `https://tattoo.example`.
 - `PUBLIC_API_URL`: deployed API base URL, without a trailing slash.
 - `DATABASE_URL`: PostgreSQL connection string.
@@ -64,6 +68,8 @@ Set the following API environment variables in the Node.js host:
 Set `NEXT_PUBLIC_API_URL` in the frontend deployment to the deployed API base
 URL. Keep database passwords and R2 secret keys in the host's secret manager;
 never commit them or expose them as `NEXT_PUBLIC_*` variables.
+Set `NEXT_PUBLIC_SITE_URL` to the exact public frontend origin for sitemap and
+robots metadata.
 
 ## Gallery behavior
 
@@ -71,7 +77,9 @@ The gallery loads up to 2,000 metadata records from the API, uses the three
 bundled reference photos if no uploaded photos are available, and only renders
 nine panels in the cascading slider. The two animated photo strips use the
 latest gallery photos. Admin uploads are limited to JPEG, PNG, and WebP files
-up to 15 MB each. Uploaded files are checked by file signature before storage.
+up to 15 MB each. The API decodes and re-encodes accepted images, removes
+embedded metadata, and enforces 12,000-pixel-per-side and 40-megapixel limits.
+Animated and malformed files are rejected.
 After a successful upload, the homepage gallery refreshes and shows the
 published images; the bundled reference photos remain the fallback when there
 are no published uploads.
@@ -80,6 +88,9 @@ The admin page and API are not production-ready until PostgreSQL, R2, and
 Cloudflare Access are configured. Do not make `/api/admin/*` publicly
 accessible. Apply authentication at the Cloudflare Access edge and retain the
 API's JWT, audience, issuer, expiration, and allowed-email checks.
+The API's in-process request limits are not a substitute for Cloudflare edge
+rate limits in multi-instance deployments. CORS and `Origin` checks are
+additional browser protections, not authentication.
 
 ## Production release checklist
 
@@ -91,23 +102,49 @@ Before deploying:
 2. Apply `apps/api/migrations/0001_gallery.sql` to the production PostgreSQL
    database.
 3. Confirm every required production API variable is set:
-   `WEB_ORIGIN`, `PUBLIC_API_URL`, `DATABASE_URL`, `R2_ACCOUNT_ID`,
+   `TRUST_PROXY_HOPS`, `WEB_ORIGIN`, `PUBLIC_API_URL`, `DATABASE_URL`, `R2_ACCOUNT_ID`,
    `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`,
    `ACCESS_TEAM_DOMAIN`, `ACCESS_AUD`, and `ADMIN_EMAIL`.
    Keep `LOCAL_ADMIN_AUTH` and `LOCAL_GALLERY_STORAGE` unset or false.
 4. Protect the frontend `/admin` route and `/api/admin/*` API routes in
    Cloudflare Access. Restrict access to the exact admin email.
-5. Upload one test JPEG, PNG, and WebP, then verify public retrieval and
+5. Add Cloudflare rate-limit rules for the API, especially admin upload and
+   delete requests. The in-process API limits are a fallback only; they do not
+   coordinate across replicas or restarts.
+6. Upload one test JPEG, PNG, and WebP, then verify public retrieval and
    removal of the test metadata and objects after testing.
-6. Configure managed PostgreSQL backups and periodic restore tests. Configure
+7. Configure managed PostgreSQL backups and periodic restore tests. Configure
    R2 object lifecycle/backup/export procedures according to the recovery
    requirements. Record the database and bucket versions/restore owners.
-7. Run `npm run typecheck`, `npm test --workspace @tattoo-ceylon/api`,
+8. Run `npm run typecheck`, `npm test --workspace @tattoo-ceylon/api`,
    `npm run build`, and deployment smoke checks:
    - `GET /api/health` returns 200.
    - Public gallery returns a valid JSON item list.
    - An unsigned `/api/admin/session` request returns 401.
    - Signed-out browser access to `/admin` is blocked by Cloudflare Access.
+9. Configure and verify a nonce-based Content Security Policy for the frontend.
+   Do not rely on a static policy that requires broad inline-script allowances.
+
+## External monitoring and recovery
+
+Configure the hosting provider to alert on:
+
+- repeated 5xx responses or `/api/health` failures
+- API process restarts
+- PostgreSQL storage/connection failures
+- R2 upload/download failures
+- repeated 401/403 or 429 responses
+
+Store monitoring credentials in the monitoring provider, not in the repository.
+Set the production health check to `GET /api/health`.
+
+PostgreSQL backups must be managed by the database provider or a scheduled
+`pg_dump` job with encrypted off-site retention and a quarterly restore test.
+R2 objects should be protected by bucket backup/export or a scheduled object
+replication workflow with a separate recovery account and periodic restore test.
+Credential rotation and live R2/PostgreSQL/Cloudflare Access verification
+require access to those external accounts and cannot be completed from source
+code alone.
 
 The local SQLite database is development-only. It currently contains no gallery
 rows in this workspace. Do not delete metadata or R2/local objects until a

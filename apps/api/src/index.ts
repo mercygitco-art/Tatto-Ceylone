@@ -11,7 +11,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const config = validateProductionConfig();
 if (!config.ok) {
-  throw new Error(`Production configuration is incomplete: ${config.missing.join(", ")}`);
+  throw new Error(`Production configuration is invalid or incomplete: ${config.missing.join(", ")}`);
 }
 
 app.listen(port, host, () => {

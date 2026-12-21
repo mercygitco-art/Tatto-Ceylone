@@ -9,8 +9,11 @@ import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { Router, type Request, type Response } from "express";
 import multer from "multer";
+import { z } from "zod";
 import { requireAdmin } from "./access-auth.js";
 import { getGalleryStore, type GalleryRecord } from "./gallery-store.js";
+import { ImageValidationError, normalizeUploadedImage } from "./image-validation.js";
+import { createConcurrencyLimit, createRateLimit } from "./security-middleware.js";
 
 const maxFileSize = 15 * 1024 * 1024;
 const allowedOrigins = (process.env.WEB_ORIGIN ?? "http://localhost:3000")
@@ -46,8 +49,23 @@ const localGalleryDirectory = resolve(
 const router = Router();
 const receiveImage = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: maxFileSize, files: 1 },
+  limits: { fileSize: maxFileSize, files: 1, fields: 2, fieldSize: 1024, parts: 3 },
 }).single("file");
+const galleryQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(2000).optional(),
+}).strict();
+const uploadFieldsSchema = z.object({
+  caption: z.string().trim().max(120).optional().default(""),
+  altText: z.string().trim().max(240).optional().default(""),
+}).strict();
+const galleryIdSchema = z.string().uuid();
+const galleryObjectKeySchema = z.string().regex(/^gallery\/[0-9a-f-]{36}\.(jpg|png|webp)$/);
+const uploadRateLimit = createRateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  name: "uploads",
+});
+const uploadConcurrencyLimit = createConcurrencyLimit(2);
 
 function storageConfigured() {
   return useLocalGalleryStorage || Boolean(r2Client && r2BucketName);
@@ -62,10 +80,6 @@ function imageUrl(objectKey: string) {
   return `${publicApiUrl}/api/gallery-image?key=${encodeURIComponent(objectKey)}`;
 }
 
-function cleanText(value: unknown, maxLength: number) {
-  return typeof value === "string" ? value.trim().slice(0, maxLength) : "";
-}
-
 function publicGalleryItem(row: GalleryRecord) {
   return {
     id: row.id,
@@ -76,26 +90,17 @@ function publicGalleryItem(row: GalleryRecord) {
   };
 }
 
-function hasValidImageSignature(bytes: Buffer) {
-  if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
-    return { contentType: "image/jpeg", extension: "jpg" };
-  }
-  if (bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
-    return { contentType: "image/png", extension: "png" };
-  }
-  if (
-    bytes.length >= 12 &&
-    bytes.toString("ascii", 0, 4) === "RIFF" &&
-    bytes.toString("ascii", 8, 12) === "WEBP"
-  ) {
-    return { contentType: "image/webp", extension: "webp" };
-  }
-  return null;
-}
-
 function respondToUploadError(error: unknown, response: Response) {
-  if (error instanceof multer.MulterError && error.code === "LIMIT_FILE_SIZE") {
-    response.status(413).json({ error: "Images must be 15 MB or smaller." });
+  if (error instanceof multer.MulterError) {
+    if (error.code === "LIMIT_FILE_SIZE") {
+      response.status(413).json({ error: "Images must be 15 MB or smaller." });
+      return true;
+    }
+    if (error.code === "LIMIT_FIELD_VALUE") {
+      response.status(413).json({ error: "Upload fields must be 1 KB or smaller." });
+      return true;
+    }
+    response.status(400).json({ error: "The upload request has invalid fields or files." });
     return true;
   }
   return false;
@@ -111,10 +116,13 @@ function requireUploadOrigin(request: Request, response: Response, next: () => v
 }
 
 router.get("/gallery", async (request, response, next) => {
-  const requestedLimit = Number(request.query.limit) || 2000;
-  const limit = Math.max(1, Math.min(2000, Math.floor(requestedLimit)));
+  const parsedQuery = galleryQuerySchema.safeParse(request.query);
+  if (!parsedQuery.success) {
+    response.status(400).json({ error: "Gallery limit must be a whole number between 1 and 2000." });
+    return;
+  }
   try {
-    const items = await getGalleryStore().list(limit);
+    const items = await getGalleryStore().list(parsedQuery.data.limit ?? 2000);
     response.setHeader("Cache-Control", "public, max-age=60, stale-while-revalidate=300");
     response.json({ items: items.map(publicGalleryItem) });
   } catch (error) {
@@ -124,7 +132,7 @@ router.get("/gallery", async (request, response, next) => {
 
 router.get("/gallery-image", async (request, response, next) => {
   const objectKey = request.query.key;
-  if (typeof objectKey !== "string" || !objectKey) {
+  if (typeof objectKey !== "string" || !galleryObjectKeySchema.safeParse(objectKey).success) {
     response.status(404).json({ error: "Image not found." });
     return;
   }
@@ -207,7 +215,45 @@ router.get("/admin/gallery", async (_request, response, next) => {
   }
 });
 
-router.post("/admin/upload", requireUploadOrigin, (request: Request, response: Response, next) => {
+router.delete("/admin/gallery/:id", requireUploadOrigin, async (request, response, next) => {
+  try {
+    const id = request.params.id;
+    if (typeof id !== "string" || !galleryIdSchema.safeParse(id).success) {
+      response.status(400).json({ error: "Invalid gallery photo ID." });
+      return;
+    }
+    const record = await getGalleryStore().getById(id);
+    if (!record) {
+      response.status(404).json({ error: "Gallery photo was not found." });
+      return;
+    }
+
+    if (useLocalGalleryStorage) {
+      const path = localImagePath(record.object_key);
+      if (path) {
+        try {
+          await unlink(path);
+        } catch (error) {
+          if (!((typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"))) {
+            throw error;
+          }
+        }
+      }
+    } else if (r2Client && r2BucketName) {
+      await r2Client.send(new DeleteObjectCommand({
+        Bucket: r2BucketName,
+        Key: record.object_key,
+      }));
+    }
+
+    await getGalleryStore().delete(record.id);
+    response.status(204).send();
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.post("/admin/upload", uploadRateLimit, requireUploadOrigin, uploadConcurrencyLimit, (request: Request, response: Response, next) => {
   receiveImage(request, response, (error) => {
     if (error && respondToUploadError(error, response)) return;
     if (error) {
@@ -228,22 +274,33 @@ async function saveUploadedImage(request: Request, response: Response) {
     return;
   }
 
-  const detectedImage = hasValidImageSignature(request.file.buffer);
-  if (!detectedImage || detectedImage.contentType !== request.file.mimetype) {
-    response.status(415).json({ error: "Use a valid JPEG, PNG, or WebP image." });
+  const parsedFields = uploadFieldsSchema.safeParse(request.body);
+  if (!parsedFields.success) {
+    response.status(400).json({ error: "Caption must be 120 characters or fewer and alt text 240 characters or fewer." });
     return;
   }
 
+  let normalizedImage: Awaited<ReturnType<typeof normalizeUploadedImage>>;
+  try {
+    normalizedImage = await normalizeUploadedImage(request.file.buffer, request.file.mimetype);
+  } catch (error) {
+    if (error instanceof ImageValidationError) {
+      response.status(error.status).json({ error: error.message });
+      return;
+    }
+    throw error;
+  }
+
   const id = randomUUID();
-  const objectKey = `gallery/${id}.${detectedImage.extension}`;
-  const caption = cleanText(request.body.caption, 120);
-  const altText = cleanText(request.body.altText, 240) || caption || "Tattoo by Tattoo Ceylon";
+  const objectKey = `gallery/${id}.${normalizedImage.extension}`;
+  const caption = parsedFields.data.caption;
+  const altText = parsedFields.data.altText || caption || "Tattoo by Tattoo Ceylon";
   const localPath = useLocalGalleryStorage ? localImagePath(objectKey) : null;
 
   if (useLocalGalleryStorage) {
     if (!localPath) throw new Error("Could not resolve the local gallery image path.");
     await mkdir(join(localGalleryDirectory, "gallery"), { recursive: true });
-    await writeFile(localPath, request.file.buffer, { flag: "wx" });
+    await writeFile(localPath, normalizedImage.bytes, { flag: "wx" });
   } else {
     if (!r2Client || !r2BucketName) {
       response.status(503).json({ error: "Gallery storage is not configured." });
@@ -252,8 +309,8 @@ async function saveUploadedImage(request: Request, response: Response) {
     await r2Client.send(new PutObjectCommand({
       Bucket: r2BucketName,
       Key: objectKey,
-      Body: request.file.buffer,
-      ContentType: detectedImage.contentType,
+      Body: normalizedImage.bytes,
+      ContentType: normalizedImage.contentType,
       CacheControl: "public, max-age=31536000, immutable",
     }));
   }

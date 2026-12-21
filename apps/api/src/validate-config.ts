@@ -1,36 +1,55 @@
+import { z } from "zod";
+
 type ConfigResult =
   | { ok: true }
   | { ok: false; missing: string[] };
 
+function isHttpsOriginList(value: string) {
+  return value.split(",").every((origin) => {
+    try {
+      const parsed = new URL(origin.trim());
+      return parsed.protocol === "https:" &&
+        parsed.origin === origin.trim() &&
+        !parsed.username &&
+        !parsed.password;
+    } catch {
+      return false;
+    }
+  });
+}
+
+const productionConfigSchema = z.object({
+  WEB_ORIGIN: z.string().trim().min(1).refine(isHttpsOriginList),
+  PUBLIC_API_URL: z.string().url().refine((value) => {
+    const url = new URL(value);
+    return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
+  }),
+  DATABASE_URL: z.string().url().refine((value) => (
+    value.startsWith("postgres://") || value.startsWith("postgresql://")
+  )),
+  R2_ACCOUNT_ID: z.string().regex(/^[a-f0-9]{32}$/i),
+  R2_ACCESS_KEY_ID: z.string().trim().min(1),
+  R2_SECRET_ACCESS_KEY: z.string().trim().min(1),
+  R2_BUCKET_NAME: z.string().regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/),
+  ACCESS_TEAM_DOMAIN: z.string().regex(/^(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$/),
+  ACCESS_AUD: z.string().trim().min(1).refine((value) => value.split(",").every((audience) => audience.trim().length > 0)),
+  ADMIN_EMAIL: z.string().trim().email(),
+  LOCAL_ADMIN_AUTH: z.enum(["true", "false"]).optional().refine((value) => value !== "true"),
+  LOCAL_GALLERY_STORAGE: z.enum(["true", "false"]).optional().refine((value) => value !== "true"),
+  TRUST_PROXY_HOPS: z.string().regex(/^\d+$/).refine((value) => (
+    Number(value) >= 0 && Number(value) <= 5
+  )),
+});
+
 export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): ConfigResult {
   if (env.NODE_ENV !== "production") return { ok: true };
 
-  const required = [
-    ["WEB_ORIGIN", env.WEB_ORIGIN],
-    ["PUBLIC_API_URL", env.PUBLIC_API_URL],
-    ["DATABASE_URL", env.DATABASE_URL],
-    ["R2_ACCOUNT_ID", env.R2_ACCOUNT_ID],
-    ["R2_ACCESS_KEY_ID", env.R2_ACCESS_KEY_ID],
-    ["R2_SECRET_ACCESS_KEY", env.R2_SECRET_ACCESS_KEY],
-    ["R2_BUCKET_NAME", env.R2_BUCKET_NAME],
-    ["ACCESS_TEAM_DOMAIN", env.ACCESS_TEAM_DOMAIN],
-    ["ACCESS_AUD", env.ACCESS_AUD],
-    ["ADMIN_EMAIL", env.ADMIN_EMAIL],
-  ] as const;
+  const result = productionConfigSchema.safeParse(env);
+  if (result.success) return { ok: true };
 
-  const missing: string[] = required
-    .filter(([, value]) => !value?.trim())
-    .map(([name]) => name);
-
-  if (env.LOCAL_ADMIN_AUTH === "true") {
-    missing.push("LOCAL_ADMIN_AUTH (must be disabled in production)");
-  }
-
-  if (env.LOCAL_GALLERY_STORAGE === "true") {
-    missing.push("LOCAL_GALLERY_STORAGE (must be disabled in production)");
-  }
-
-  return missing.length === 0
-    ? { ok: true }
-    : { ok: false, missing: [...new Set(missing)] };
+  const invalid = result.error.issues.map((issue) => String(issue.path[0]));
+  return {
+    ok: false,
+    missing: [...new Set(invalid)],
+  };
 }

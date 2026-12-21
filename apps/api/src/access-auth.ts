@@ -10,6 +10,7 @@ type AccessClaims = {
   aud?: unknown;
   email?: unknown;
   exp?: unknown;
+  iat?: unknown;
   iss?: unknown;
   nbf?: unknown;
 };
@@ -17,6 +18,8 @@ type AccessClaims = {
 type AccessJwk = {
   kid?: string;
   kty?: string;
+  use?: string;
+  alg?: string;
   [key: string]: unknown;
 };
 
@@ -25,16 +28,20 @@ const allowedOrigins = (process.env.WEB_ORIGIN ?? "http://localhost:3000")
   .map((origin) => origin.trim())
   .filter(Boolean);
 
-let cachedKeys: AccessJwk[] = [];
-let cachedKeysAt = 0;
+const cachedKeysByDomain = new Map<string, { keys: AccessJwk[]; fetchedAt: number }>();
 
 function decodeJsonPart<T>(value: string): T {
-  return JSON.parse(Buffer.from(value, "base64url").toString("utf8")) as T;
+  const parsed: unknown = JSON.parse(Buffer.from(value, "base64url").toString("utf8"));
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new Error("JWT section must be an object.");
+  }
+  return parsed as T;
 }
 
 async function getAccessKeys(teamDomain: string, refresh = false) {
-  if (!refresh && cachedKeys.length > 0 && Date.now() - cachedKeysAt < 5 * 60 * 1000) {
-    return cachedKeys;
+  const cached = cachedKeysByDomain.get(teamDomain);
+  if (!refresh && cached && Date.now() - cached.fetchedAt < 5 * 60 * 1000) {
+    return cached.keys;
   }
 
   const response = await fetch(`https://${teamDomain}/cdn-cgi/access/certs`, {
@@ -53,13 +60,15 @@ async function getAccessKeys(teamDomain: string, refresh = false) {
     key !== null &&
     "kid" in key &&
     typeof key.kid === "string" &&
+    key.kid.length <= 256 &&
     "kty" in key &&
-    key.kty === "RSA"
+    key.kty === "RSA" &&
+    (!("use" in key) || key.use === "sig") &&
+    (!("alg" in key) || key.alg === "RS256")
   ));
   if (keys.length === 0) throw new Error("Cloudflare Access returned no RSA signing keys.");
 
-  cachedKeys = keys;
-  cachedKeysAt = Date.now();
+  cachedKeysByDomain.set(teamDomain, { keys, fetchedAt: Date.now() });
   return keys;
 }
 
@@ -67,7 +76,8 @@ export async function requireAdmin(request: Request, response: Response, next: N
   const teamDomain = (process.env.ACCESS_TEAM_DOMAIN ?? "")
     .trim()
     .replace(/^https?:\/\//, "")
-    .replace(/\/+$/, "");
+    .replace(/\/+$/, "")
+    .toLowerCase();
   const allowedEmail = (process.env.ADMIN_EMAIL ?? "").trim().toLowerCase();
   const audiences = (process.env.ACCESS_AUD ?? "")
     .split(",")
@@ -98,8 +108,13 @@ export async function requireAdmin(request: Request, response: Response, next: N
     return;
   }
 
+  if (token.length > 16_384) {
+    response.status(401).json({ error: "Invalid Cloudflare Access token." });
+    return;
+  }
+
   const parts = token.split(".");
-  if (parts.length !== 3) {
+  if (parts.length !== 3 || parts.some((part) => !/^[A-Za-z0-9_-]+$/.test(part))) {
     response.status(401).json({ error: "Invalid Cloudflare Access token." });
     return;
   }
@@ -164,7 +179,8 @@ export async function requireAdmin(request: Request, response: Response, next: N
     tokenAudiences.some((audience) => typeof audience === "string" && audiences.includes(audience)) &&
     typeof claims.exp === "number" &&
     claims.exp > now &&
-    (typeof claims.nbf !== "number" || claims.nbf <= now) &&
+    (claims.nbf === undefined || (typeof claims.nbf === "number" && claims.nbf <= now)) &&
+    (claims.iat === undefined || (typeof claims.iat === "number" && claims.iat <= now + 60)) &&
     typeof claims.email === "string" &&
     claims.email.toLowerCase() === allowedEmail;
 

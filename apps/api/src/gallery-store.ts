@@ -14,7 +14,10 @@ export type GalleryRecord = {
 interface GalleryStore {
   list(limit: number): Promise<GalleryRecord[]>;
   hasObject(objectKey: string): Promise<boolean>;
+  getById(id: string): Promise<GalleryRecord | null>;
+  delete(id: string): Promise<GalleryRecord | null>;
   insert(item: Pick<GalleryRecord, "id" | "object_key" | "caption" | "alt_text">): Promise<void>;
+  close(): Promise<void>;
 }
 
 class PostgresGalleryStore implements GalleryStore {
@@ -43,11 +46,31 @@ class PostgresGalleryStore implements GalleryStore {
     return result.rowCount !== 0;
   }
 
+  async getById(id: string) {
+    const result = await this.pool.query<GalleryRecord>(
+      "SELECT id, object_key, caption, alt_text, created_at::text AS created_at FROM gallery WHERE id = $1",
+      [id],
+    );
+    return result.rows[0] ?? null;
+  }
+
+  async delete(id: string) {
+    const result = await this.pool.query<GalleryRecord>(
+      "DELETE FROM gallery WHERE id = $1 RETURNING id, object_key, caption, alt_text, created_at::text AS created_at",
+      [id],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async insert(item: Pick<GalleryRecord, "id" | "object_key" | "caption" | "alt_text">) {
     await this.pool.query(
       "INSERT INTO gallery (id, object_key, caption, alt_text) VALUES ($1, $2, $3, $4)",
       [item.id, item.object_key, item.caption, item.alt_text],
     );
+  }
+
+  async close() {
+    await this.pool.end();
   }
 }
 
@@ -89,10 +112,35 @@ class LocalSQLiteGalleryStore implements GalleryStore {
     return row?.object_key === objectKey;
   }
 
+  async getById(id: string) {
+    const row = this.database
+      .prepare("SELECT id, object_key, caption, alt_text, created_at FROM gallery WHERE id = ?")
+      .get(id);
+    if (!row) return null;
+    return {
+      id: String(row.id),
+      object_key: String(row.object_key),
+      caption: String(row.caption),
+      alt_text: String(row.alt_text),
+      created_at: String(row.created_at),
+    };
+  }
+
+  async delete(id: string) {
+    const existing = await this.getById(id);
+    if (!existing) return null;
+    this.database.prepare("DELETE FROM gallery WHERE id = ?").run(id);
+    return existing;
+  }
+
   async insert(item: Pick<GalleryRecord, "id" | "object_key" | "caption" | "alt_text">) {
     this.database
       .prepare("INSERT INTO gallery (id, object_key, caption, alt_text) VALUES (?, ?, ?, ?)")
       .run(item.id, item.object_key, item.caption, item.alt_text);
+  }
+
+  async close() {
+    this.database.close();
   }
 }
 
@@ -113,4 +161,10 @@ export function getGalleryStore() {
     }
   }
   return galleryStore;
+}
+
+export async function closeGalleryStore() {
+  const store = galleryStore;
+  galleryStore = undefined;
+  if (store) await store.close();
 }

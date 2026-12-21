@@ -1,0 +1,22 @@
+{
+  "name": "tattoo-ceylon",
+  "private": true,
+  "workspaces": [
+    "apps/web",
+    "apps/api"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
+  "scripts": {
+    "dev": "concurrently -k -n web,api -c cyan,magenta \"npm:dev:web\" \"npm:dev:api\"",
+    "dev:web": "npm run dev --workspace @tattoo-ceylon/web",
+    "dev:api": "npm run dev --workspace @tattoo-ceylon/api",
+    "build": "npm run build --workspace @tattoo-ceylon/api && npm run build --workspace @tattoo-ceylon/web",
+    "typecheck": "npm run typecheck --workspace @tattoo-ceylon/api && npm run typecheck --workspace @tattoo-ceylon/web"
+  },
+  "devDependencies": {
+    "concurrently": "^9.2.1",
+    "typescript": "^5.9.3"
+  }
+}

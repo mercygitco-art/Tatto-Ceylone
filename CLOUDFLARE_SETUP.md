@@ -1,0 +1,82 @@
+# Tattoo Ceylon deployment
+
+The project now has a Next.js frontend and a separate, conventional Node.js
+backend:
+
+- `apps/web` is the public site and the separate `/admin` photo-management
+  route.
+- `apps/api` is an Express API running on Node.js.
+- PostgreSQL stores gallery metadata. Cloudflare R2 stores image files.
+- Cloudflare Access authenticates the admin and protects its API requests.
+
+## Local development
+
+Use Node.js 22.5 or newer. From the project root:
+
+```powershell
+npm install
+Copy-Item apps\api\.env.example apps\api\.env
+Copy-Item apps\web\.env.example apps\web\.env.local
+npm run dev
+```
+
+The public site is at `http://localhost:3000`; the API health endpoint is at
+`http://localhost:4000/api/health`. Without `DATABASE_URL`, local development
+stores gallery metadata in `apps/api/data/gallery.sqlite`. The bundled
+reference photos remain visible until uploaded photos are configured. When R2
+is not configured and `LOCAL_GALLERY_STORAGE=true`, development uploads are saved under
+`apps/api/data/gallery-uploads` (or `LOCAL_GALLERY_UPLOAD_DIR`) and gallery
+metadata uses the configured database. `LOCAL_ADMIN_AUTH=true` enables
+loopback-only admin access for local development; the API binds to localhost
+outside production. This development authentication is disabled in production.
+
+## Production services
+
+The API uses a conventional Node.js server (`app.listen()`), so deploy it to a
+Node.js host such as Render or Railway. Cloudflare Workers do not run this as
+a persistent Node server.
+
+The Next.js frontend can be deployed separately. Cloudflare Workers deployment
+requires a Next.js adapter such as OpenNext and a compatibility check for the
+project dependencies; that adapter and production deployment are not
+configured by this setup yet.
+
+Create and configure:
+
+1. A PostgreSQL database and apply
+   `apps/api/migrations/0001_gallery.sql`.
+2. An R2 bucket and S3-compatible credentials for the Node API.
+3. Cloudflare Access applications protecting the frontend `/admin` route and
+   the API `/api/admin/*` endpoints. Restrict both to the client's email.
+
+Set the following API environment variables in the Node.js host:
+
+- `PORT`: use the port assigned by the hosting provider.
+- `WEB_ORIGIN`: exact frontend origin, for example `https://tattoo.example`.
+- `PUBLIC_API_URL`: deployed API base URL, without a trailing slash.
+- `DATABASE_URL`: PostgreSQL connection string.
+- `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
+  `R2_BUCKET_NAME`: R2 S3-compatible connection details.
+- `ACCESS_TEAM_DOMAIN`: Access team hostname, without a scheme.
+- `ACCESS_AUD`: audience tag of the API's Access application.
+- `ADMIN_EMAIL`: exact authorized admin email.
+
+Set `NEXT_PUBLIC_API_URL` in the frontend deployment to the deployed API base
+URL. Keep database passwords and R2 secret keys in the host's secret manager;
+never commit them or expose them as `NEXT_PUBLIC_*` variables.
+
+## Gallery behavior
+
+The gallery loads up to 2,000 metadata records from the API, uses the three
+bundled reference photos if no uploaded photos are available, and only renders
+nine panels in the cascading slider. The two animated photo strips use the
+latest gallery photos. Admin uploads are limited to JPEG, PNG, and WebP files
+up to 15 MB each. Uploaded files are checked by file signature before storage.
+After a successful upload, the homepage gallery refreshes and shows the
+published images; the bundled reference photos remain the fallback when there
+are no published uploads.
+
+The admin page and API are not production-ready until PostgreSQL, R2, and
+Cloudflare Access are configured. Do not make `/api/admin/*` publicly
+accessible. Apply authentication at the Cloudflare Access edge and retain the
+API's JWT, audience, issuer, expiration, and allowed-email checks.

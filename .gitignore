@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+dist/
+coverage/
+*.tsbuildinfo
+apps/api/data/
+.env
+.env.*
+!.env.example
+.wrangler/
+

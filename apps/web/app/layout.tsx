@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "./site.css";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Tattoo Ceylon — Custom tattooing in Colombo",
   description: "Custom tattooing in Colombo, Sri Lanka.",

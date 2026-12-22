@@ -6,8 +6,12 @@
     "dev": "tsx watch src/index.ts",
     "build": "tsc -p tsconfig.json",
     "start": "node dist/index.js",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
-    "test": "tsx --test test/**/*.test.ts"
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.ops.json",
+    "test": "tsx --test test/**/*.test.ts",
+    "ops:backup": "tsx scripts/backup.ts",
+    "ops:restore": "tsx scripts/restore.ts",
+    "ops:smoke": "tsx scripts/smoke.ts",
+    "ops:integration": "tsx scripts/integration.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.883.0",

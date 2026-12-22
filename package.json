@@ -12,8 +12,13 @@
     "dev": "concurrently -k -n web,api -c cyan,magenta \"npm:dev:web\" \"npm:dev:api\"",
     "dev:web": "npm run dev --workspace @tattoo-ceylon/web",
     "dev:api": "npm run dev --workspace @tattoo-ceylon/api",
+    "test": "npm test --workspace @tattoo-ceylon/api",
     "build": "npm run build --workspace @tattoo-ceylon/api && npm run build --workspace @tattoo-ceylon/web",
-    "typecheck": "npm run typecheck --workspace @tattoo-ceylon/api && npm run typecheck --workspace @tattoo-ceylon/web"
+    "typecheck": "npm run typecheck --workspace @tattoo-ceylon/api && npm run typecheck --workspace @tattoo-ceylon/web",
+    "ops:backup": "npm run ops:backup --workspace @tattoo-ceylon/api",
+    "ops:restore": "npm run ops:restore --workspace @tattoo-ceylon/api",
+    "ops:smoke": "npm run ops:smoke --workspace @tattoo-ceylon/api",
+    "ops:integration": "npm run ops:integration --workspace @tattoo-ceylon/api"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

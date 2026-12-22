@@ -24,9 +24,11 @@ const productionConfigSchema = z.object({
     const url = new URL(value);
     return url.protocol === "https:" && !url.username && !url.password && !url.search && !url.hash;
   }),
-  DATABASE_URL: z.string().url().refine((value) => (
-    value.startsWith("postgres://") || value.startsWith("postgresql://")
-  )),
+  DATABASE_URL: z.string().url().refine((value) => {
+    const url = new URL(value);
+    return ["postgres:", "postgresql:"].includes(url.protocol) &&
+      ["require", "verify-ca", "verify-full"].includes(url.searchParams.get("sslmode") ?? "");
+  }),
   R2_ACCOUNT_ID: z.string().regex(/^[a-f0-9]{32}$/i),
   R2_ACCESS_KEY_ID: z.string().trim().min(1),
   R2_SECRET_ACCESS_KEY: z.string().trim().min(1),
@@ -39,6 +41,7 @@ const productionConfigSchema = z.object({
   TRUST_PROXY_HOPS: z.string().regex(/^\d+$/).refine((value) => (
     Number(value) >= 0 && Number(value) <= 5
   )),
+  HOST: z.enum(["0.0.0.0", "127.0.0.1"]).optional(),
 });
 
 export function validateProductionConfig(env: NodeJS.ProcessEnv = process.env): ConfigResult {

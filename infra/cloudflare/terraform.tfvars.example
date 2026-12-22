@@ -1,0 +1,2 @@
+cloudflare_zone_id = "replace-with-your-zone-id"
+api_hostname       = "api.example.com"

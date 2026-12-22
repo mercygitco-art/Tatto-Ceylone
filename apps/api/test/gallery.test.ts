@@ -45,9 +45,19 @@ test("health endpoint verifies gallery database readiness", async () => {
   assert.deepEqual(await response.json(), {
     status: "ok",
     service: "tattoo-ceylon-api",
+    checks: { database: "ok", storage: "ok" },
   });
   assert.equal(response.headers.get("x-content-type-options"), "nosniff");
   assert.equal(response.headers.get("x-frame-options"), "SAMEORIGIN");
+});
+
+test("liveness endpoint does not depend on database readiness", async () => {
+  const response = await fetch(`${baseUrl}/api/health/live`);
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    status: "ok",
+    service: "tattoo-ceylon-api",
+  });
 });
 
 test("public gallery returns an empty item list without uploaded photos", async () => {
@@ -258,7 +268,7 @@ test("production config rejects insecure origins and enabled local bypasses", ()
     NODE_ENV: "production",
     WEB_ORIGIN: "http://tattoo.example",
     PUBLIC_API_URL: "https://api.tattoo.example",
-    DATABASE_URL: "postgresql://gallery:secret@db.example/gallery",
+    DATABASE_URL: "postgresql://gallery:secret@db.example/gallery?sslmode=require",
     R2_ACCOUNT_ID: "a".repeat(32),
     R2_ACCESS_KEY_ID: "test-key",
     R2_SECRET_ACCESS_KEY: "test-secret",
@@ -280,7 +290,7 @@ test("production config accepts complete secure settings", () => {
     NODE_ENV: "production",
     WEB_ORIGIN: "https://tattoo.example",
     PUBLIC_API_URL: "https://api.tattoo.example",
-    DATABASE_URL: "postgresql://gallery:secret@db.example/gallery",
+    DATABASE_URL: "postgresql://gallery:secret@db.example/gallery?sslmode=require",
     R2_ACCOUNT_ID: "a".repeat(32),
     R2_ACCESS_KEY_ID: "test-key",
     R2_SECRET_ACCESS_KEY: "test-secret",

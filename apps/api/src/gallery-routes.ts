@@ -33,6 +33,10 @@ const r2Client = r2AccountId && process.env.R2_ACCESS_KEY_ID && process.env.R2_S
       },
     })
   : null;
+
+export function closeGalleryStorageClient() {
+  r2Client?.destroy();
+}
 const hasR2Settings = Boolean(
   r2AccountId ||
   r2BucketName ||

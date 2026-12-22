@@ -5,6 +5,11 @@ dist/
 coverage/
 *.tsbuildinfo
 apps/api/data/
+apps/api/backups/
+.terraform/
+*.tfstate
+*.tfstate.*
+terraform.tfvars
 .env
 .env.*
 !.env.example

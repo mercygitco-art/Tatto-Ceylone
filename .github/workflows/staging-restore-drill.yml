@@ -1,0 +1,51 @@
+name: Staging restore drill
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "29 3 1 1,4,7,10 *"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: staging-restore-drill
+  cancel-in-progress: false
+
+jobs:
+  restore:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: sudo apt-get update && sudo apt-get install --yes postgresql-client
+      - run: npm ci
+      - name: Restore newest complete backup into dedicated staging targets
+        run: npm run ops:restore
+        env:
+          DATABASE_URL: ${{ secrets.BACKUP_DATABASE_URL }}
+          RESTORE_TARGET_DATABASE_URL: ${{ secrets.RESTORE_TARGET_DATABASE_URL }}
+          RESTORE_CONFIRM_TARGET_NAME: ${{ secrets.RESTORE_CONFIRM_TARGET_NAME }}
+          RESTORE_RESET_STAGING: YES
+          R2_ACCOUNT_ID: ${{ secrets.SOURCE_R2_ACCOUNT_ID }}
+          R2_BUCKET_NAME: ${{ secrets.SOURCE_R2_BUCKET_NAME }}
+          BACKUP_R2_ACCOUNT_ID: ${{ secrets.BACKUP_R2_ACCOUNT_ID }}
+          BACKUP_R2_ACCESS_KEY_ID: ${{ secrets.BACKUP_R2_ACCESS_KEY_ID }}
+          BACKUP_R2_SECRET_ACCESS_KEY: ${{ secrets.BACKUP_R2_SECRET_ACCESS_KEY }}
+          BACKUP_R2_BUCKET_NAME: ${{ secrets.BACKUP_R2_BUCKET_NAME }}
+          BACKUP_ENCRYPTION_KEY_ID: ${{ vars.BACKUP_ENCRYPTION_KEY_ID }}
+          BACKUP_ENCRYPTION_KEY_BASE64: ${{ secrets.BACKUP_ENCRYPTION_KEY_BASE64 }}
+          BACKUP_RUN_ID: latest
+          RESTORE_TARGET_R2_ACCOUNT_ID: ${{ secrets.RESTORE_TARGET_R2_ACCOUNT_ID }}
+          RESTORE_TARGET_R2_ACCESS_KEY_ID: ${{ secrets.RESTORE_TARGET_R2_ACCESS_KEY_ID }}
+          RESTORE_TARGET_R2_SECRET_ACCESS_KEY: ${{ secrets.RESTORE_TARGET_R2_SECRET_ACCESS_KEY }}
+          RESTORE_TARGET_R2_BUCKET_NAME: ${{ secrets.RESTORE_TARGET_R2_BUCKET_NAME }}
+      - name: Smoke-test the restored staging app
+        run: npm run ops:smoke
+        env:
+          API_BASE_URL: ${{ vars.STAGING_API_BASE_URL }}
+          WEB_BASE_URL: ${{ vars.STAGING_WEB_BASE_URL }}

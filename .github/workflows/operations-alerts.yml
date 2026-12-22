@@ -1,0 +1,37 @@
+name: Operations failure alerts
+
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - Production smoke checks
+      - Encrypted database and gallery backup
+      - Staging service integration
+      - Staging restore drill
+    types:
+      - completed
+
+permissions:
+  contents: read
+
+jobs:
+  notify:
+    if: ${{ github.event.workflow_run.conclusion == 'failure' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send operations alert
+        env:
+          OPS_ALERT_WEBHOOK: ${{ secrets.OPERATIONS_ALERT_WEBHOOK }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        run: |
+          if [ -z "$OPS_ALERT_WEBHOOK" ]; then
+            echo "::warning::Set OPERATIONS_ALERT_WEBHOOK to enable external failure notifications."
+            exit 0
+          fi
+          payload="$(jq -n --arg text "Tattoo Ceylon workflow failed: $RUN_NAME on $RUN_BRANCH. $RUN_URL" '{text: $text}')"
+          curl --fail --silent --show-error --max-time 10 \
+            -H 'Content-Type: application/json' \
+            --data "$payload" \
+            "$OPS_ALERT_WEBHOOK"

@@ -1,0 +1,27 @@
+name: Staging service integration
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run ops:integration
+        env:
+          INTEGRATION_DATABASE_URL: ${{ secrets.INTEGRATION_DATABASE_URL }}
+          INTEGRATION_R2_ACCOUNT_ID: ${{ secrets.INTEGRATION_R2_ACCOUNT_ID }}
+          INTEGRATION_R2_ACCESS_KEY_ID: ${{ secrets.INTEGRATION_R2_ACCESS_KEY_ID }}
+          INTEGRATION_R2_SECRET_ACCESS_KEY: ${{ secrets.INTEGRATION_R2_SECRET_ACCESS_KEY }}
+          INTEGRATION_R2_BUCKET_NAME: ${{ secrets.INTEGRATION_R2_BUCKET_NAME }}
+          INTEGRATION_CONFIRM_WRITES: YES

@@ -46,7 +46,8 @@ Create and configure:
 1. A PostgreSQL database and apply
    `apps/api/migrations/0001_gallery.sql`.
 2. An R2 bucket with public access disabled and a dedicated S3 credential
-   restricted to this bucket and only the object operations the API needs.
+   restricted to this bucket, with bucket-list/read and object get/put/delete
+   permissions required by health checks and gallery operations.
 3. Cloudflare Access applications protecting the frontend `/admin` route and
    the API `/api/admin/*` endpoints. Restrict both to the client's email.
 
@@ -56,20 +57,34 @@ Set the following API environment variables in the Node.js host:
 - `TRUST_PROXY_HOPS`: exact number of trusted reverse proxies in front of the
   API. Keep `0` unless the deployment topology is confirmed; only raise it
   when direct access to the API origin is restricted to that proxy chain.
+- `HOST`: default is `0.0.0.0` in production. For the Cloudflare Tunnel
+  topology below, set `127.0.0.1` so the API is not listening on a public
+  interface.
 - `WEB_ORIGIN`: exact frontend origin, for example `https://tattoo.example`.
 - `PUBLIC_API_URL`: deployed API base URL, without a trailing slash.
-- `DATABASE_URL`: PostgreSQL connection string.
+- `DATABASE_URL`: PostgreSQL connection string with TLS enabled using
+  `sslmode=require`, `sslmode=verify-ca`, or `sslmode=verify-full` (prefer
+  `verify-full` when your provider supplies the required CA configuration).
 - `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`,
   `R2_BUCKET_NAME`: R2 S3-compatible connection details.
 - `ACCESS_TEAM_DOMAIN`: Access team hostname, without a scheme.
 - `ACCESS_AUD`: audience tag of the API's Access application.
 - `ADMIN_EMAIL`: exact authorized admin email.
 
-Set `NEXT_PUBLIC_API_URL` in the frontend deployment to the deployed API base
-URL. Keep database passwords and R2 secret keys in the host's secret manager;
+Set `NEXT_PUBLIC_API_URL` to the deployed API base URL during the frontend
+build and at runtime; Next.js inlines this public value into browser code at
+build time. Keep database passwords and R2 secret keys in the host's secret manager;
 never commit them or expose them as `NEXT_PUBLIC_*` variables.
 Set `NEXT_PUBLIC_SITE_URL` to the exact public frontend origin for sitemap and
 robots metadata.
+
+The frontend `proxy.ts` sends a per-request nonce-based Content Security Policy.
+The root layout is intentionally dynamically rendered so Next.js can attach
+the nonce to framework scripts; do not switch these routes to static export or
+cache HTML without preserving the per-response nonce. The policy currently
+allows inline styles for existing UI styles but does not allow inline scripts.
+Check the browser console after frontend deployments for CSP violations and
+confirm images, fonts, and API calls still load.
 
 ## Gallery behavior
 
@@ -91,6 +106,33 @@ API's JWT, audience, issuer, expiration, and allowed-email checks.
 The API's in-process request limits are not a substitute for Cloudflare edge
 rate limits in multi-instance deployments. CORS and `Origin` checks are
 additional browser protections, not authentication.
+
+### Cloudflare edge rate limits and origin protection
+
+The starter zone-level API rate-limit rules are in
+`infra/cloudflare/rate-limits.tf`. Set `cloudflare_zone_id` and
+`api_hostname` in a local `terraform.tfvars` (never commit that file), export
+`CLOUDFLARE_API_TOKEN` with **Zone WAF Write**, then run:
+
+```powershell
+terraform -chdir=infra/cloudflare init
+terraform -chdir=infra/cloudflare validate
+terraform -chdir=infra/cloudflare plan -var-file=terraform.tfvars
+```
+
+Review the plan before applying. Cloudflare has one entry-point ruleset per
+phase; Terraform must own/import the existing `http_ratelimit` ruleset rather
+than replace rules that another tool manages. The rules provide edge limits
+for API uploads, admin API requests, and public gallery requests; adjust
+thresholds to observed real usage.
+
+For origin protection independent of the hosting provider's firewall, use a
+Cloudflare Tunnel and keep API port 4000 off the public interface. The example
+is `infra/cloudflare/cloudflared.yml.example`: create the tunnel and credentials
+in Cloudflare, install `cloudflared` on the API host, set `HOST=127.0.0.1`, and
+route the API hostname through the tunnel. Ensure the provider firewall does
+not expose port 4000. Keep Cloudflare Access policies on both admin paths even
+when the tunnel is enabled.
 
 ## Production release checklist
 
@@ -122,10 +164,93 @@ Before deploying:
    - Public gallery returns a valid JSON item list.
    - An unsigned `/api/admin/session` request returns 401.
    - Signed-out browser access to `/admin` is blocked by Cloudflare Access.
-9. Configure and verify a nonce-based Content Security Policy for the frontend.
-   Do not rely on a static policy that requires broad inline-script allowances.
+9. Verify the frontend's nonce-based Content Security Policy, mobile layouts,
+   keyboard navigation, image alt text, loading/error states, and page metadata
+   in current desktop and mobile browsers. Do not rely on broad inline-script
+   allowances.
 
 ## External monitoring and recovery
+
+The repository includes executable operational workflows:
+
+- `.github/workflows/ci.yml` runs tests, type checks, production builds, and
+  production dependency audit on pushes and pull requests.
+- `.github/workflows/production-smoke.yml` checks the live API and website
+  hourly. Set GitHub repository variables `API_BASE_URL` and `WEB_BASE_URL`
+  (origins only) to enable it. A smoke check requires API readiness, public
+  gallery response, denied anonymous admin API access, homepage availability,
+  and an Access denial/redirect for `/admin`.
+- `.github/workflows/staging-integration.yml` can be manually run against a
+  dedicated staging/test PostgreSQL database and R2 bucket. It checks database
+  schema access and performs a temporary R2 put/get/delete round trip.
+- `.github/workflows/encrypted-backup.yml` creates daily database and R2
+  gallery backups at 02:17 UTC; it can also be started manually. It requires
+  `pg_dump` (installed in the workflow), and the following GitHub Actions
+  secrets:
+  `BACKUP_DATABASE_URL`, `SOURCE_R2_ACCOUNT_ID`, `SOURCE_R2_ACCESS_KEY_ID`,
+  `SOURCE_R2_SECRET_ACCESS_KEY`, `SOURCE_R2_BUCKET_NAME`,
+  `BACKUP_R2_ACCOUNT_ID`, `BACKUP_R2_ACCESS_KEY_ID`,
+  `BACKUP_R2_SECRET_ACCESS_KEY`, `BACKUP_R2_BUCKET_NAME`, and
+  `BACKUP_ENCRYPTION_KEY_BASE64`. Set the non-secret repository variable
+  `BACKUP_ENCRYPTION_KEY_ID` (for example `v1`). The backup destination account must be
+  different from the source account.
+  Grant the source credential list/read access to the gallery bucket and the
+  backup credential write access only to the backup bucket. The backup job
+  reads each source image and writes a copy, so those requests will appear in
+  R2 operation metrics; the hourly readiness probe also checks the bucket.
+
+The database dump is encrypted client-side using AES-256-GCM. Gallery objects
+are copied one at a time to the separate account, verified by SHA-256, and
+listed in a manifest. Generate a 32-byte encryption key using
+`node -e "console.log(require('node:crypto').randomBytes(32).toString('base64'))"`;
+store it in GitHub Secrets and a separate secure recovery vault. Losing this
+key makes database backups unrecoverable. When rotating the key, retain prior
+keys in the recovery vault and use the matching key ID and value for the
+requested backup's restore. Create a lifecycle rule in the backup
+bucket to retain at least 90 days of backups; the workflow deliberately does
+not delete old backups.
+
+`.github/workflows/staging-restore-drill.yml` schedules a destructive restore
+drill quarterly and can also be run manually. It restores the newest complete
+backup and resets the dedicated staging database's `public` schema and the
+staging bucket's `gallery/` prefix. Create a dedicated staging/test database
+and R2 bucket first, and set these repository secrets:
+`RESTORE_TARGET_DATABASE_URL`, `RESTORE_TARGET_R2_ACCOUNT_ID`,
+`RESTORE_TARGET_R2_ACCESS_KEY_ID`, `RESTORE_TARGET_R2_SECRET_ACCESS_KEY`,
+`RESTORE_TARGET_R2_BUCKET_NAME`, and
+`RESTORE_CONFIRM_TARGET_NAME` (exact format
+`database-name:bucket-name`). The staging target names must contain
+`staging`, `test`, or `restore` as a separate name component (for example
+`tattoo-staging-db`). Also configure GitHub variables
+`STAGING_API_BASE_URL` and `STAGING_WEB_BASE_URL` so the workflow can smoke-test
+the restored app. The workflow's `staging` GitHub Environment should require
+approval if you want a human gate before destructive resets.
+The target database credential must own the staging `public` schema; the
+staging R2 credential needs list/delete/put access under `gallery/`. Keep these
+credentials separate from production write credentials.
+
+For a manual restore drill, the command also requires `DATABASE_URL` (production source URL, only used to
+block restoring into production), `RESTORE_TARGET_DATABASE_URL`,
+`R2_ACCOUNT_ID`, `R2_BUCKET_NAME`, `BACKUP_R2_ACCOUNT_ID`,
+`BACKUP_R2_ACCESS_KEY_ID`, `BACKUP_R2_SECRET_ACCESS_KEY`,
+`BACKUP_R2_BUCKET_NAME`, `BACKUP_ENCRYPTION_KEY_ID`,
+`BACKUP_ENCRYPTION_KEY_BASE64`, `BACKUP_RUN_ID`,
+`RESTORE_CONFIRM_TARGET_NAME`,
+`RESTORE_RESET_STAGING=YES`, `RESTORE_TARGET_R2_ACCOUNT_ID`,
+`RESTORE_TARGET_R2_ACCESS_KEY_ID`, `RESTORE_TARGET_R2_SECRET_ACCESS_KEY`,
+and `RESTORE_TARGET_R2_BUCKET_NAME`. The restore refuses the source database
+and source bucket; it restores PostgreSQL in a single transaction and validates
+the media checksums. Then point a staging API at the restored database/bucket
+and run `npm run ops:smoke` with staging URLs. Do not point a restore drill at
+production. If a drill fails partway through, keep the target isolated from
+users and repair/retry only after investigating the failure; each rerun resets
+the target database schema and gallery bucket prefix.
+
+Readiness endpoints are available at `/api/health/ready` and `/api/health`;
+they check PostgreSQL and R2. `/api/health/live` checks only that the process is
+responding. The R2 readiness probe uses a bucket metadata request; frequent
+host polling may add a small number of R2 operations, so configure probes at a
+reasonable interval. The hourly GitHub smoke workflow also calls readiness.
 
 Configure the hosting provider to alert on:
 
@@ -134,17 +259,25 @@ Configure the hosting provider to alert on:
 - PostgreSQL storage/connection failures
 - R2 upload/download failures
 - repeated 401/403 or 429 responses
+- failed scheduled backup/smoke workflows (enable GitHub Actions failure
+  notifications for repository owners)
+
+Set the GitHub Actions secret `OPERATIONS_ALERT_WEBHOOK` to a Slack-compatible
+incoming webhook URL to notify a team channel when CI, smoke, backup,
+integration, or restore workflows fail. GitHub Actions logs a warning if it is
+unset. Configure Cloudflare and the hosting provider's native alerts for
+origin/edge events and service-side incidents; these remain account settings
+and must be verified by sending a test notification.
 
 Store monitoring credentials in the monitoring provider, not in the repository.
 Set the production health check to `GET /api/health`.
 
-PostgreSQL backups must be managed by the database provider or a scheduled
-`pg_dump` job with encrypted off-site retention and a quarterly restore test.
-R2 objects should be protected by bucket backup/export or a scheduled object
-replication workflow with a separate recovery account and periodic restore test.
-Credential rotation and live R2/PostgreSQL/Cloudflare Access verification
-require access to those external accounts and cannot be completed from source
-code alone.
+Test a restore to staging at least quarterly and record the time to restore.
+Credential rotation and successful live service checks require your external
+accounts and GitHub secrets; these cannot be completed from source code alone.
+For critical production recovery objectives, prefer managed PostgreSQL
+point-in-time recovery as an additional layer; scheduled exports are not a
+replacement for provider-native recovery.
 
 The local SQLite database is development-only. It currently contains no gallery
 rows in this workspace. Do not delete metadata or R2/local objects until a

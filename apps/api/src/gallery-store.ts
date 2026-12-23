@@ -20,11 +20,23 @@ interface GalleryStore {
   close(): Promise<void>;
 }
 
+function createPostgresPool(connectionString: string) {
+  const ca = process.env.DATABASE_SSL_CA_CERT;
+  if (!ca) return new Pool({ connectionString });
+
+  const databaseUrl = new URL(connectionString);
+  databaseUrl.searchParams.delete("sslmode");
+  return new Pool({
+    connectionString: databaseUrl.toString(),
+    ssl: { ca, rejectUnauthorized: true },
+  });
+}
+
 class PostgresGalleryStore implements GalleryStore {
   private readonly pool: Pool;
 
   constructor(connectionString: string) {
-    this.pool = new Pool({ connectionString });
+    this.pool = createPostgresPool(connectionString);
     this.pool.on("error", (error) => {
       console.error("Unexpected PostgreSQL connection error.", error);
     });

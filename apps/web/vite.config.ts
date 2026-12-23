@@ -7,11 +7,12 @@ export default defineConfig(({ mode }) => {
   return {
     define: {
       "process.env.NEXT_PUBLIC_API_URL": JSON.stringify(
-        env.NEXT_PUBLIC_API_URL ?? "https://api.tattoceylon.com",
+        env.NEXT_PUBLIC_API_URL ??
+          "https://tattoo-ceylonapi-production.up.railway.app",
       ),
       "process.env.NEXT_PUBLIC_SITE_URL": JSON.stringify(
         env.NEXT_PUBLIC_SITE_URL ??
-          "https://tattoo-ceylon-web.hirunadakshitha645.workers.dev",
+          "https://tatto-ceylone.hirunadakshitha645.workers.dev",
       ),
     },
     plugins: [

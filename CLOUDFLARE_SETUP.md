@@ -78,6 +78,32 @@ never commit them or expose them as `NEXT_PUBLIC_*` variables.
 Set `NEXT_PUBLIC_SITE_URL` to the exact public frontend origin for sitemap and
 robots metadata.
 
+## Temporary Workers.dev frontend deployment
+
+The Next.js frontend is configured to run on Cloudflare Workers with vinext.
+The compatibility check reports 100% support for the app router, proxy, and
+current Next.js imports. Keep the existing Next.js development/build commands;
+the Workers-specific commands are:
+
+```powershell
+npm run build:vinext --workspace @tattoo-ceylon/web
+npm run deploy:vinext --workspace @tattoo-ceylon/web
+```
+
+The Worker is named `tattoo-ceylon-web` and is configured in
+`apps/web/cloudflare.config.ts`. The initial deployment is available at
+`https://tattoo-ceylon-web.hirunadakshitha645.workers.dev`. The Worker config
+sets `NEXT_PUBLIC_API_URL` to `https://api.tattoceylon.com` and
+`NEXT_PUBLIC_SITE_URL` to the temporary Workers.dev origin. Before a custom
+domain is added, the frontend can be tested at the Workers.dev URL; the API
+domain will not resolve until the API is deployed and DNS is configured.
+
+Run `npx cf auth login` once on the deployment machine. Do not commit the
+Cloudflare auth config or API tokens. For GitHub-connected deployments, use
+the Cloudflare Workers & Pages dashboard and select the `main` branch; set the
+build command to `npm ci && npm run build:vinext --workspace @tattoo-ceylon/web`
+and the deploy command to `npm run deploy:vinext --workspace @tattoo-ceylon/web`.
+
 The frontend `proxy.ts` sends a per-request nonce-based Content Security Policy.
 The root layout is intentionally dynamically rendered so Next.js can attach
 the nonce to framework scripts; do not switch these routes to static export or

@@ -11,11 +11,10 @@ type UploadItem = {
 
 type ApiResult<T> = T & { error?: string };
 
-const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000").replace(/\/+$/, "");
-
 async function requestJson<T>(path: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`${apiUrl}${path}`, {
+  const response = await fetch(path, {
     ...options,
+    cache: "no-store",
     credentials: "include",
   });
   const body: ApiResult<T> = await response.json().catch(() => ({} as ApiResult<T>));
@@ -35,7 +34,7 @@ export default function AdminGalleryManager() {
   const [uploading, setUploading] = useState(false);
 
   async function loadUploads() {
-    const result = await requestJson<{ items: UploadItem[] }>("/api/admin/gallery");
+    const result = await requestJson<{ items: UploadItem[] }>("/admin/api/gallery");
     setUploads(result.items);
   }
 
@@ -44,7 +43,7 @@ export default function AdminGalleryManager() {
 
     async function initialize() {
       try {
-        const session = await requestJson<{ email: string }>("/api/admin/session");
+        const session = await requestJson<{ email: string }>("/admin/api/session");
         if (!active) return;
         setEmail(session.email);
         await loadUploads();
@@ -82,7 +81,7 @@ export default function AdminGalleryManager() {
         data.append("file", file);
         data.append("caption", caption);
         data.append("altText", caption || file.name.replace(/\.[^.]+$/, ""));
-        await requestJson("/api/admin/upload", { method: "POST", body: data });
+        await requestJson("/admin/api/upload", { method: "POST", body: data });
         completed += 1;
       }
 
@@ -106,7 +105,7 @@ export default function AdminGalleryManager() {
     setUploading(true);
     setError(false);
     try {
-      await requestJson(`/api/admin/gallery/${encodeURIComponent(item.id)}`, { method: "DELETE" });
+      await requestJson(`/admin/api/gallery/${encodeURIComponent(item.id)}`, { method: "DELETE" });
       await loadUploads();
       window.dispatchEvent(new Event("tattoo-gallery-updated"));
       setStatus("Photo deleted.");

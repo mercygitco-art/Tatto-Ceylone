@@ -1,6 +1,9 @@
 import { GalleryProvider, GallerySection, PhotoStrips } from "@/app/ui/gallery";
+import ClientStories from "@/app/ui/client-stories";
 import SiteEffects from "@/app/ui/site-effects";
 import SiteHeader from "@/app/ui/site-header";
+import { socialProfiles } from "@/app/ui/social-links";
+import SocialIcon from "@/app/ui/social-icon";
 
 export default function HomePage() {
   return (
@@ -29,7 +32,6 @@ export default function HomePage() {
               </div>
             </div>
           </div>
-          <span className="hero-meta">Photo references · not Tattoo Ceylon client work</span>
           <span className="scroll-cue" aria-hidden="true" />
         </section>
 
@@ -120,55 +122,49 @@ export default function HomePage() {
         <section className="artists" id="artists" aria-labelledby="artists-title">
           <div className="wrap">
             <div className="artists-head" data-reveal>
-              <div><p className="eyebrow">The people</p><h2 id="artists-title">Behind the <em>needle.</em></h2></div>
+              <div><p className="eyebrow">The people</p><h2 id="artists-title">Our <em>Artist</em></h2></div>
               <p className="artists-intro">A custom tattoo is a collaboration between you and your artist.</p>
             </div>
-            <div className="artist-feature" data-reveal>
-              <figure className="artist-feature-photo">
-                <img src="/assets/tattoo-gallery-session.jpg" alt="Tattooing in progress; reference image, not a Tattoo Ceylon artist portrait" loading="lazy" />
-                <figcaption>Working session · visual reference</figcaption>
+            <div className="artist-profile" data-reveal>
+              <figure className="artist-profile-photo">
+                <img src="/assets/tattoo-ceylon-artist.jpg" alt="Tattoo Ceylon artist in the Colombo studio" loading="lazy" />
+                <figcaption>In the studio · Colombo, Sri Lanka</figcaption>
               </figure>
-              <div className="artist-feature-copy">
-                <span>Tattoo Ceylon · Colombo</span>
-                <h3>Your idea, shaped together.</h3>
-                <p>We’ll talk through your idea, where you want it, and the details that matter to you. Then we’ll develop the design together.</p>
-                <a className="text-link" href="#visit">Ask about booking <span aria-hidden="true">↗</span></a>
+              <div className="artist-profile-info">
+                <span>Person behind the needle</span>
+                <h3><span>Yasheera</span><em>Rangana Dias</em></h3>
+                <div className="artist-profile-facts">
+                  <div><span>Years of experience</span><strong>10+</strong></div>
+                  <div><span>Satisfied clients</span><strong>10K+</strong></div>
+                </div>
+              </div>
+              <div className="artist-specialties">
+                <article className="artist-specialty">
+                  <span aria-hidden="true">I</span>
+                  <h4>Custom design</h4>
+                  <p>Original artwork shaped around your idea, placement and scale.</p>
+                </article>
+                <article className="artist-specialty">
+                  <span aria-hidden="true">II</span>
+                  <h4>Fine line</h4>
+                  <p>Delicate linework with a clean, considered finish.</p>
+                </article>
+                <article className="artist-specialty">
+                  <span aria-hidden="true">III</span>
+                  <h4>Blackwork</h4>
+                  <p>Bold shapes and confident contrast, made to stand out.</p>
+                </article>
+                <article className="artist-specialty">
+                  <span aria-hidden="true">IV</span>
+                  <h4>One-to-one planning</h4>
+                  <p>Talk through your idea and the details before your appointment.</p>
+                </article>
               </div>
             </div>
           </div>
         </section>
 
-        <section className="testimonials" aria-labelledby="testimonials-title">
-          <div className="wrap">
-            <div className="testimonials-head" data-reveal>
-              <div>
-                <p className="eyebrow">Client stories</p>
-                <h2 id="testimonials-title">Good work speaks <em>for itself.</em></h2>
-              </div>
-              <a className="text-link" href="#visit">Booking information <span aria-hidden="true">↗</span></a>
-            </div>
-            <div className="testimonial-feature" data-reveal>
-              <div className="testimonial-copy">
-                <p>Client feedback is shared here only with permission.</p>
-                <span className="testimonial-credit">Tattoo Ceylon · Colombo</span>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section className="visit" id="visit" aria-labelledby="visit-title">
-          <div className="wrap visit-grid">
-            <div data-reveal>
-              <p className="eyebrow">Tattoo Ceylon · Colombo</p>
-              <h2 id="visit-title">Ready to make it <em>yours?</em></h2>
-              <p className="visit-copy">Appointments are arranged in advance. Get in touch to discuss your idea and next steps.</p>
-            </div>
-            <div className="visit-detail" data-reveal>
-              <span>Start a conversation</span><p>Custom tattoo · By appointment</p>
-              <a className="button" href="#studio">Studio information <span aria-hidden="true">↗</span></a>
-            </div>
-          </div>
-        </section>
+        <ClientStories />
 
         <PhotoStrips />
       </main>
@@ -176,10 +172,24 @@ export default function HomePage() {
         <div className="wrap footer-main">
           <div className="footer-copy">
             <a className="brand" href="#home"><strong>TATTOO CEYLON</strong><small>COLOMBO · SRI LANKA</small></a>
-            <p>Custom tattooing in Colombo, by appointment.</p>
+            <nav className="footer-social" aria-label="Social media">
+              {socialProfiles.map(({ name, href }) => (
+                <a
+                  key={name}
+                  className="footer-social-link"
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${name} (opens in a new tab)`}
+                  title={name}
+                >
+                  <SocialIcon name={name} />
+                </a>
+              ))}
+            </nav>
           </div>
           <nav className="footer-nav" aria-label="Footer navigation">
-            <a href="#home">Home</a><a href="#services">Services</a><a href="#work">Gallery</a><a href="#studio">Studio</a><a href="#artists">Artists</a><a href="#visit">Visit</a>
+            <a href="#home">Home</a><a href="#services">Services</a><a href="/gallery">Gallery</a><a href="#studio">Studio</a><a href="#artists">Artists</a><a href="#visit">Visit</a>
           </nav>
         </div>
         <div className="wrap footer-bottom">

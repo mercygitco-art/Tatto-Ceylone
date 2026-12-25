@@ -21,7 +21,9 @@ type GalleryItem = {
 
 type GalleryContextValue = {
   items: GalleryItem[];
+  uploadedItems: GalleryItem[];
   isPublished: boolean;
+  isLoading: boolean;
   error: string | null;
   markImageUnavailable: (imageUrl: string) => void;
 };
@@ -47,7 +49,9 @@ const fallbackItems: GalleryItem[] = [
 
 const GalleryContext = createContext<GalleryContextValue>({
   items: fallbackItems,
+  uploadedItems: [],
   isPublished: false,
+  isLoading: false,
   error: null,
   markImageUnavailable: () => undefined,
 });
@@ -92,7 +96,9 @@ function normalizeItems(value: unknown): GalleryItem[] {
 
 export function GalleryProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState(fallbackItems);
+  const [uploadedItems, setUploadedItems] = useState<GalleryItem[]>([]);
   const [isPublished, setIsPublished] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const unavailableImages = useRef(new Set<string>());
   const publishedImageUrls = useRef(new Set<string>());
@@ -101,6 +107,7 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
     if (unavailableImages.current.has(imageUrl)) return;
     unavailableImages.current.add(imageUrl);
     setItems((current) => current.filter((item) => item.imageUrl !== imageUrl));
+    setUploadedItems((current) => current.filter((item) => item.imageUrl !== imageUrl));
     setIsPublished([...publishedImageUrls.current].some(
       (url) => url !== imageUrl && !unavailableImages.current.has(url),
     ));
@@ -133,22 +140,23 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
         const availablePublishedItems = publishedItems.filter(
           (item) => !unavailableImages.current.has(item.imageUrl),
         );
-        if (publishedItems.length > 0) {
-          setItems([
-            ...fallbackItems.filter((item) => !unavailableImages.current.has(item.imageUrl)),
-            ...availablePublishedItems,
-          ]);
-          setIsPublished(availablePublishedItems.length > 0);
-          setError(availablePublishedItems.length === publishedItems.length
-            ? null
-            : "A gallery image could not be loaded and was hidden; the other images remain visible.");
-        }
+        setUploadedItems(availablePublishedItems);
+        setItems([
+          ...fallbackItems.filter((item) => !unavailableImages.current.has(item.imageUrl)),
+          ...availablePublishedItems,
+        ]);
+        setIsPublished(availablePublishedItems.length > 0);
+        setError(availablePublishedItems.length === publishedItems.length
+          ? null
+          : "A gallery image could not be loaded and was hidden; the other images remain visible.");
       } catch (error) {
         if (!controller.signal.aborted) {
           const message = error instanceof Error ? error.message : "The live gallery is not available.";
           setError(message);
           console.error("Could not load the published tattoo gallery.", error);
         }
+      } finally {
+        setIsLoading(false);
       }
     }
 
@@ -169,14 +177,92 @@ export function GalleryProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ items, isPublished, error, markImageUnavailable }),
-    [items, error, isPublished, markImageUnavailable],
+    () => ({ items, uploadedItems, isPublished, isLoading, error, markImageUnavailable }),
+    [items, uploadedItems, error, isLoading, isPublished, markImageUnavailable],
   );
   return <GalleryContext.Provider value={value}>{children}</GalleryContext.Provider>;
 }
 
 function useGallery() {
   return useContext(GalleryContext);
+}
+
+export function FullGallerySection() {
+  const { uploadedItems, isLoading, error, markImageUnavailable } = useGallery();
+  const [page, setPage] = useState(0);
+  const pageSize = 24;
+  const pageCount = Math.ceil(uploadedItems.length / pageSize);
+  const currentPage = Math.min(page, Math.max(0, pageCount - 1));
+  const visibleItems = uploadedItems.slice(currentPage * pageSize, (currentPage + 1) * pageSize);
+
+  return (
+    <section className="full-gallery" aria-labelledby="full-gallery-title">
+      <div className="wrap">
+        <a className="text-link full-gallery-back" href="/#work">
+          <span aria-hidden="true">←</span> Back to home
+        </a>
+        <div className="full-gallery-head">
+          <div>
+            <p className="eyebrow">Tattoo Ceylon · Colombo</p>
+            <h1 id="full-gallery-title">Studio <em>gallery.</em></h1>
+          </div>
+          <p>Explore the tattoos and artwork shared by Tattoo Ceylon.</p>
+        </div>
+
+        {error && <p className="full-gallery-notice" role="status">{error}</p>}
+        {isLoading ? (
+          <p className="full-gallery-empty" role="status">Loading studio work…</p>
+        ) : uploadedItems.length === 0 ? (
+          <p className="full-gallery-empty">
+            No studio photos have been published yet. Please check back soon.
+          </p>
+        ) : (
+          <>
+            <p className="full-gallery-count" aria-live="polite">
+              {uploadedItems.length} {uploadedItems.length === 1 ? "photo" : "photos"}
+            </p>
+            <div className="full-gallery-grid">
+              {visibleItems.map((item) => (
+                <figure className="full-gallery-card" key={item.imageUrl}>
+                  <img
+                    src={item.imageUrl}
+                    alt={item.altText || item.caption || "Tattoo by Tattoo Ceylon"}
+                    loading="lazy"
+                    decoding="async"
+                    onError={() => markImageUnavailable(item.imageUrl)}
+                  />
+                  <figcaption>{item.caption || "Tattoo Ceylon"}</figcaption>
+                </figure>
+              ))}
+            </div>
+            {pageCount > 1 && (
+              <nav className="full-gallery-pagination" aria-label="Gallery pages">
+                <button
+                  className="cascade-btn"
+                  type="button"
+                  aria-label="Previous gallery page"
+                  disabled={currentPage === 0}
+                  onClick={() => setPage(currentPage - 1)}
+                >
+                  ←
+                </button>
+                <span aria-live="polite">Page {currentPage + 1} of {pageCount}</span>
+                <button
+                  className="cascade-btn"
+                  type="button"
+                  aria-label="Next gallery page"
+                  disabled={currentPage >= pageCount - 1}
+                  onClick={() => setPage(currentPage + 1)}
+                >
+                  →
+                </button>
+              </nav>
+            )}
+          </>
+        )}
+      </div>
+    </section>
+  );
 }
 
 function wrap(index: number, length: number) {
@@ -326,6 +412,11 @@ export function GallerySection() {
             ? "Studio uploads appear alongside reference photography; references are not confirmed client work."
             : "Reference photography only — these are not confirmed Tattoo Ceylon tattoos or client work."}
         </p>
+        {isPublished && (
+          <a className="text-link full-gallery-link" href="/gallery">
+            View the full gallery <span aria-hidden="true">↗</span>
+          </a>
+        )}
       </div>
     </section>
   );

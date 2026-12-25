@@ -1,17 +1,28 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { socialProfiles } from "@/app/ui/social-links";
+import SocialIcon from "@/app/ui/social-icon";
 
-const links = [
+const homeLinks = [
   ["Services", "#services"],
-  ["Gallery", "#work"],
+  ["Gallery", "/gallery"],
   ["The studio", "#studio"],
   ["Artists", "#artists"],
   ["Visit", "#visit"],
 ];
 
-export default function SiteHeader() {
+const galleryLinks = [
+  ["Services", "/#services"],
+  ["Gallery", "/gallery"],
+  ["The studio", "/#studio"],
+  ["Artists", "/#artists"],
+  ["Visit", "/#visit"],
+];
+
+export default function SiteHeader({ isHome = true }: { isHome?: boolean }) {
   const [open, setOpen] = useState(false);
+  const links = isHome ? homeLinks : galleryLinks;
 
   useEffect(() => {
     document.body.classList.toggle("menu-open", open);
@@ -31,11 +42,25 @@ export default function SiteHeader() {
     <>
       <header className="hero-header">
         <div className="wrap hero-nav">
-          <a className="brand" href="#home" aria-label="Tattoo Ceylon home">
+          <a className="brand" href={isHome ? "#home" : "/"} aria-label="Tattoo Ceylon home">
             <strong>TATTOO CEYLON</strong><small>COLOMBO · SRI LANKA</small>
           </a>
           <div className="header-actions">
-            <a className="nav-book" href="#visit">Booking info</a>
+            <nav className="header-social" aria-label="Social media">
+              {socialProfiles.map(({ name, href }) => (
+                <a
+                  key={name}
+                  className="header-social-link"
+                  href={href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`${name} (opens in a new tab)`}
+                  title={name}
+                >
+                  <SocialIcon name={name} />
+                </a>
+              ))}
+            </nav>
             <button
               className="menu-toggle"
               type="button"

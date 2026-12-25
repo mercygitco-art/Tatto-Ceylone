@@ -28,17 +28,39 @@ export default function SiteEffects() {
     if (year) year.textContent = String(new Date().getFullYear());
 
     let frame = 0;
+    let lastScrollY = window.scrollY;
+    let scrollDirection = 0;
+    let directionDistance = 0;
     function updateScrollMotion() {
       if (frame) return;
       frame = window.requestAnimationFrame(() => {
+        const scrollY = window.scrollY;
+        const delta = scrollY - lastScrollY;
+        const direction = Math.sign(delta);
+        if (scrollY <= 24 || document.body.classList.contains("menu-open")) {
+          heroHeader?.classList.remove("hidden");
+          scrollDirection = 0;
+          directionDistance = 0;
+        } else if (direction !== 0) {
+          if (direction !== scrollDirection) {
+            scrollDirection = direction;
+            directionDistance = 0;
+          }
+          directionDistance += Math.abs(delta);
+          if (directionDistance >= 12 && scrollY > 100 && direction > 0) {
+            heroHeader?.classList.add("hidden");
+          }
+        }
+        lastScrollY = scrollY;
+
         const scrollable = document.documentElement.scrollHeight - window.innerHeight;
         document.body.style.setProperty(
           "--scroll-progress",
-          scrollable > 0 ? String(window.scrollY / scrollable) : "0",
+          scrollable > 0 ? String(scrollY / scrollable) : "0",
         );
-        heroHeader?.classList.toggle("scrolled", window.scrollY > 24);
+        heroHeader?.classList.toggle("scrolled", scrollY > 24);
         if (!reducedMotion) {
-          heroArt?.style.setProperty("--parallax-y", `${Math.min(window.scrollY * 0.13, 110)}px`);
+          heroArt?.style.setProperty("--parallax-y", `${Math.min(scrollY * 0.13, 110)}px`);
         }
         frame = 0;
       });

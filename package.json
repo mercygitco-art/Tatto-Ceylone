@@ -20,6 +20,9 @@
     "ops:smoke": "npm run ops:smoke --workspace @tattoo-ceylon/api",
     "ops:integration": "npm run ops:integration --workspace @tattoo-ceylon/api"
   },
+  "overrides": {
+    "fflate": "0.7.5"
+  },
   "devDependencies": {
     "concurrently": "^9.2.1",
     "typescript": "^5.9.3"

@@ -187,6 +187,18 @@ function useGallery() {
   return useContext(GalleryContext);
 }
 
+function usePortraitImages() {
+  const [portraitImages, setPortraitImages] = useState<Set<string>>(() => new Set());
+  const markImagePortrait = useCallback((imageUrl: string) => {
+    setPortraitImages((current) => {
+      if (current.has(imageUrl)) return current;
+      return new Set(current).add(imageUrl);
+    });
+  }, []);
+
+  return { portraitImages, markImagePortrait };
+}
+
 export function FullGallerySection() {
   const { uploadedItems, isLoading, error, markImageUnavailable } = useGallery();
   const [page, setPage] = useState(0);
@@ -284,6 +296,7 @@ export function GallerySection() {
   const [trackWidth, setTrackWidth] = useState(0);
   const [dragging, setDragging] = useState(false);
   const [hovered, setHovered] = useState(false);
+  const { portraitImages, markImagePortrait } = usePortraitImages();
   const trackRef = useRef<HTMLDivElement>(null);
   const dragStart = useRef<{ x: number; position: number } | null>(null);
 
@@ -382,21 +395,42 @@ export function GallerySection() {
                 onPointerUp={onPointerUp}
                 onPointerCancel={onPointerUp}
               >
-                {panelStyles.map((panel) => (
-                  <article className="cascade-panel" key={panel.logicalIndex} style={panel.style}>
-                    <img
-                      src={panel.item.imageUrl}
-                      alt={panel.item.altText || panel.item.caption || "Tattoo by Tattoo Ceylon"}
-                      loading="lazy"
-                      draggable={false}
-                      onError={() => markImageUnavailable(panel.item.imageUrl)}
-                    />
-                    <div className="cascade-caption" style={{ opacity: Math.max(0, 1 - Math.abs(panel.distance) * 2) }}>
-                      <span>{panel.item.caption || "Tattoo Ceylon"}</span>
-                      <span>{`${String(wrap(panel.logicalIndex, items.length) + 1).padStart(2, "0")} / ${String(items.length).padStart(2, "0")}`}</span>
-                    </div>
-                  </article>
-                ))}
+                {panelStyles.map((panel) => {
+                  const isPortraitPanel = Math.abs(panel.distance) < 0.5 && portraitImages.has(panel.item.imageUrl);
+                  return (
+                    <article
+                      className={`cascade-panel${isPortraitPanel ? " cascade-panel--portrait" : ""}`}
+                      key={panel.logicalIndex}
+                      style={panel.style}
+                    >
+                      {isPortraitPanel && (
+                        <img
+                          className="cascade-panel-backdrop"
+                          src={panel.item.imageUrl}
+                          alt=""
+                          aria-hidden="true"
+                          draggable={false}
+                        />
+                      )}
+                      <img
+                        className="cascade-panel-image"
+                        src={panel.item.imageUrl}
+                        alt={panel.item.altText || panel.item.caption || "Tattoo by Tattoo Ceylon"}
+                        loading="lazy"
+                        draggable={false}
+                        onLoad={(event) => {
+                          const { naturalWidth, naturalHeight } = event.currentTarget;
+                          if (naturalHeight > naturalWidth) markImagePortrait(panel.item.imageUrl);
+                        }}
+                        onError={() => markImageUnavailable(panel.item.imageUrl)}
+                      />
+                      <div className="cascade-caption" style={{ opacity: Math.max(0, 1 - Math.abs(panel.distance) * 2) }}>
+                        <span>{panel.item.caption || "Tattoo Ceylon"}</span>
+                        <span>{`${String(wrap(panel.logicalIndex, items.length) + 1).padStart(2, "0")} / ${String(items.length).padStart(2, "0")}`}</span>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
               <div className="cascade-ui">
                 <button className="cascade-btn cascade-prev" type="button" aria-label="Previous tattoo image" onClick={() => setPosition((value) => value - 1)}>←</button>
@@ -424,6 +458,7 @@ export function GallerySection() {
 
 function PhotoStrip({ items, reverse, label }: { items: GalleryItem[]; reverse: boolean; label: string }) {
   const { markImageUnavailable } = useGallery();
+  const { portraitImages, markImagePortrait } = usePortraitImages();
   const className = reverse ? "photo-strip photo-strip--reverse" : "photo-strip";
   return (
     <section className={className} aria-label={label}>
@@ -431,11 +466,28 @@ function PhotoStrip({ items, reverse, label }: { items: GalleryItem[]; reverse: 
         {[false, true].map((duplicate) => (
           <div className="photo-strip-group" aria-hidden={duplicate || undefined} key={duplicate ? "duplicate" : "photos"}>
             {items.map((item, index) => (
-              <figure key={`${item.imageUrl}-${index}`}>
+              <figure
+                className={portraitImages.has(item.imageUrl) ? "photo-strip-portrait" : undefined}
+                key={`${item.imageUrl}-${index}`}
+              >
+                {portraitImages.has(item.imageUrl) && (
+                  <img
+                    className="photo-strip-backdrop"
+                    src={item.imageUrl}
+                    alt=""
+                    aria-hidden="true"
+                    loading="lazy"
+                  />
+                )}
                 <img
+                  className="photo-strip-image"
                   src={item.imageUrl}
                   alt={duplicate ? "" : item.altText || item.caption || "Tattoo by Tattoo Ceylon"}
                   loading="lazy"
+                  onLoad={(event) => {
+                    const { naturalWidth, naturalHeight } = event.currentTarget;
+                    if (naturalHeight > naturalWidth) markImagePortrait(item.imageUrl);
+                  }}
                   onError={() => markImageUnavailable(item.imageUrl)}
                 />
               </figure>
